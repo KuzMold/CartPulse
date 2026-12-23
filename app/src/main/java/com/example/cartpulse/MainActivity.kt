@@ -31,9 +31,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.ui.text.style.TextDecoration
+import java.util.UUID
 
+data class ShoppingItem(
+    val id: String = UUID.randomUUID().toString(),
+    val title: String,
+    val isBought: Boolean = false
+)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -50,8 +58,19 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun CartPulseScreen() {
- var inputText by remember { mutableStateOf("") }
- var items = remember { mutableStateListOf<String>() }
+    var inputText by remember { mutableStateOf("") }
+    val items = remember { mutableStateListOf<ShoppingItem>() }
+
+    val unpurchasedCount = items.count { !it.isBought }
+
+    fun toogleBought(id: String) {
+        val index = items.indexOfFirst { it.id == id }
+        if (index != -1){
+            val current = items[index]
+            items[index]= current.copy(isBought =  !current.isBought)
+        }
+
+    }
 
     Column(
 
@@ -74,20 +93,24 @@ fun CartPulseScreen() {
             onClick = {
                 val cleanText = inputText.trim()
                 if (cleanText.isNotEmpty()){
-                    items.add(0,cleanText)
+                    items.add(0, ShoppingItem(title = cleanText))
                     inputText = ""
                 }
             }
         ) {
             Text("Добавить")
         }
-        Text("Всего позиций: ${items.size}")
+
+        Text("Осталось купить: $unpurchasedCount из ${items.size}")
 
         LazyColumn(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            items(items = items) { item ->
+            items(
+                items = items,
+                key = {it.id}
+            ) { item ->
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier
@@ -96,11 +119,24 @@ fun CartPulseScreen() {
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(text = item)
-                        IconButton(onClick = { items.remove(item) }) {
+                        Checkbox(
+                            checked = item.isBought,
+                            onCheckedChange = {toogleBought(item.id)}
+                        )
+                        Text(
+                            text = item.title,
+                            modifier = Modifier.weight(1f),
+                            textDecoration = if (item.isBought) {
+                                TextDecoration.LineThrough
+                            } else {
+                                TextDecoration.None
+                            }
+                        )
+                        IconButton(onClick = { items.removeAll { it.id == item.id } }) {
                             Icon(
                                 imageVector = Icons.Default.Delete,
-                                contentDescription = "Удалить"
+                                contentDescription = "Удалить",
+                                tint = Color(0xff000000)
                             )
                         }
                     }
