@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -33,36 +32,36 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.TextButton
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
-import java.util.UUID
+import kotlinx.coroutines.launch
 
-data class ShoppingItem(
-    val id: String = UUID.randomUUID().toString(),
-    val title: String,
-    val isBought: Boolean = false
-)
 
-enum class ShopingFilter(val label: String){
+enum class ShopingFilter(val label: String) {
     All("Все"),
     Active("Купить"),
     Done("Куплено")
 
 }
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContent {
-            MaterialTheme{
+            MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize(), color = Color(0xffe1d451)) {
                     CartPulseScreen()
                 }
@@ -73,11 +72,23 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun CartPulseScreen() {
+    val context = LocalContext.current
+    val dao = remember { AppDatabase.get(context).noteDao() }
+    val scope = rememberCoroutineScope()
+
     var inputText by remember { mutableStateOf("") }
-    val items = remember { mutableStateListOf<ShoppingItem>() }
+    var items by remember { mutableStateOf(emptyList<ShoppingItem>()) }
 
     var searchQuery by remember { mutableStateOf("") }
     var activeFilter by remember { mutableStateOf(ShopingFilter.All) }
+
+    suspend fun refreshItems() {
+        items = dao.getAll()
+    }
+
+    LaunchedEffect(Unit) {
+        refreshItems()
+    }
 
     val visibleItems by remember {
         derivedStateOf {
@@ -95,14 +106,14 @@ fun CartPulseScreen() {
 
     val unpurchasedCount = items.count { !it.isBought }
 
-    fun toogleBought(id: String) {
-        val index = items.indexOfFirst { it.id == id }
-        if (index != -1){
-            val current = items[index]
-            items[index]= current.copy(isBought =  !current.isBought)
+    fun toggleBought(item: ShoppingItem) {
+        val update = item.copy(isBought = !item.isBought)
+        scope.launch {
+            dao.updateItem(update)
+            refreshItems()
         }
-
     }
+
     Column(
 
         modifier = Modifier
@@ -112,7 +123,12 @@ fun CartPulseScreen() {
         verticalArrangement = Arrangement.spacedBy(12.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        IconButton(onClick = { items.removeAll{true}}, modifier = Modifier.align( Alignment.End)) {
+        IconButton(onClick = {
+            scope.launch {
+                dao.clearAll()
+                refreshItems()
+            }
+        }, modifier = Modifier.align(Alignment.End)) {
             Icon(
                 imageVector = Icons.Default.Delete,
                 contentDescription = "Удалить",
@@ -126,12 +142,13 @@ fun CartPulseScreen() {
                 .height(IntrinsicSize.Min),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ){
+        ) {
             OutlinedTextField(
                 value = inputText,
-                onValueChange = {inputText = it},
+                onValueChange = { inputText = it },
                 singleLine = true,
-                label = {Text("Что купить")},
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                label = { Text("Что купить") },
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight(),
@@ -139,9 +156,12 @@ fun CartPulseScreen() {
             Button(
                 onClick = {
                     val cleanText = inputText.trim()
-                    if (cleanText.isNotEmpty()){
-                        items.add(0, ShoppingItem(title = cleanText))
-                        inputText = ""
+                    if (cleanText.isNotEmpty()) {
+                        scope.launch {
+                            dao.addItem(ShoppingItem(title = cleanText))
+                            refreshItems()
+                            inputText = ""
+                        }
                     }
                 },
                 modifier = Modifier.fillMaxHeight(),
@@ -152,9 +172,10 @@ fun CartPulseScreen() {
 
         OutlinedTextField(
             value = searchQuery,
-            onValueChange = {searchQuery = it},
+            onValueChange = { searchQuery = it },
             singleLine = true,
-            label = {Text("Поиск")},
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+            label = { Text("Поиск") },
             modifier = Modifier.fillMaxWidth()
         )
         Row(
@@ -163,24 +184,29 @@ fun CartPulseScreen() {
                 .height(IntrinsicSize.Min),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(30.dp)
-        ){
+        ) {
             Row(
-            ){
+            ) {
                 ShopingFilter.entries.forEach { filter ->
                     FilterChip(
                         selected = activeFilter == filter,
                         onClick = { activeFilter = filter },
-                        label = {Text(filter.label)}
+                        label = { Text(filter.label) }
                     )
                 }
             }
 
             Button(
-                onClick = { items.removeAll { it.isBought } },
+                onClick = {
+                    scope.launch {
+                        dao.deleteBought()
+                        refreshItems()
+                    }
+                },
                 enabled = items.any { it.isBought },
 
-            ) {
-                Text("Очистить купленное",textAlign = TextAlign.Center)
+                ) {
+                Text("Очистить купленное", textAlign = TextAlign.Center)
             }
         }
 
@@ -193,7 +219,7 @@ fun CartPulseScreen() {
         ) {
             items(
                 items = visibleItems,
-                key = {it.id}
+                key = { it.id }
             ) { item ->
                 Card(modifier = Modifier.fillMaxWidth()) {
                     Row(
@@ -206,7 +232,7 @@ fun CartPulseScreen() {
                     ) {
                         Checkbox(
                             checked = item.isBought,
-                            onCheckedChange = { toogleBought(item.id) },
+                            onCheckedChange = { toggleBought(item) },
                             modifier = Modifier
                                 .weight(1f)
                         )
@@ -221,7 +247,15 @@ fun CartPulseScreen() {
                                 TextDecoration.None
                             }
                         )
-                        IconButton(onClick = { items.removeAll { it.id == item.id } },modifier = Modifier.weight(1f)) {
+                        IconButton(
+                            onClick = {
+                                scope.launch {
+                                    dao.deleteById(item.id)
+                                    refreshItems()
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
                             Icon(
                                 imageVector = Icons.Default.Delete,
                                 contentDescription = "Удалить",
